@@ -1,0 +1,469 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Church Coordination Hub</title>
+<style>
+:root{--bg:#f7f5f0;--card:#fff;--ink:#1d1d1b;--muted:#6b6a64;--line:#e2dfd6;--accent:#2b5d8a;--accent-ink:#fff;--danger:#a33;--ok:#2d7a4b}
+@media (prefers-color-scheme:dark){:root{--bg:#161614;--card:#21211e;--ink:#eeece6;--muted:#a3a197;--line:#3a3934;--accent:#6fa3d6;--accent-ink:#0d0d0c;--danger:#e07a7a;--ok:#7fc79a}}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--ink)}
+header{padding:14px 20px;border-bottom:1px solid var(--line);background:var(--card);display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
+h1{font-size:20px;margin:0}
+h2{font-size:16px;margin:0 0 10px}
+nav{display:flex;flex-wrap:wrap;gap:6px;padding:10px 20px;background:var(--card);border-bottom:1px solid var(--line)}
+nav button{background:none;border:1px solid var(--line);color:var(--ink);padding:6px 12px;border-radius:999px;cursor:pointer;font:inherit}
+nav button.on{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+main{padding:20px;max-width:980px;margin:0 auto}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:16px;overflow-x:auto}
+.grid{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));align-items:end;margin-bottom:12px}
+label{display:flex;flex-direction:column;font-size:13px;color:var(--muted);gap:4px}
+label.chk{flex-direction:row;align-items:center;color:var(--ink);font-size:14px;gap:6px}
+input,select,textarea{font:inherit;padding:8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);width:100%}
+input[type=checkbox]{width:auto}
+textarea{min-height:100px;resize:vertical}
+button.p{background:var(--accent);color:var(--accent-ink);border:0;padding:9px 14px;border-radius:6px;cursor:pointer;font:inherit}
+button.s,a.s{background:none;border:1px solid var(--line);color:var(--ink);padding:6px 10px;border-radius:6px;cursor:pointer;font:inherit;text-decoration:none;display:inline-block}
+button.d{background:none;border:1px solid var(--danger);color:var(--danger);padding:6px 10px;border-radius:6px;cursor:pointer;font:inherit}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:left;padding:8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:13px;color:var(--muted);font-weight:600}
+.muted{color:var(--muted);font-size:13px}
+.note{min-height:20px;font-size:14px;margin:0 0 12px;color:var(--ok)}
+.msg{border-left:3px solid var(--accent);padding:10px 12px;background:var(--bg);border-radius:6px;margin-bottom:10px}
+.tag{display:inline-block;font-size:12px;padding:2px 8px;border-radius:999px;border:1px solid var(--line);color:var(--muted);margin-right:4px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.hide{display:none!important}
+.setup{border:1px dashed var(--danger);color:var(--danger)}
+</style>
+</head>
+<body>
+<header>
+  <h1>Church Coordination Hub</h1>
+  <div id="status" class="muted"></div>
+</header>
+<nav>
+  <button data-tab="schedule" class="on">Sabbath schedule</button>
+  <button data-tab="rotation">Rotation</button>
+  <button data-tab="members">Preachers &amp; singers</button>
+  <button data-tab="venues">Churches, branches &amp; companies</button>
+  <button data-tab="messages">Messages</button>
+</nav>
+<main>
+  <div id="setup" class="card setup hide">
+    <strong>Not connected to a shared database yet.</strong>
+    Open this file in a text editor, paste your Firebase settings into <code>FIREBASE_CONFIG</code> (see the setup steps), then reload. Until then, data is saved only in this browser.
+  </div>
+  <div id="note" class="note"></div>
+
+  <section data-pane="schedule">
+    <div class="card">
+      <h2>Add an assignment</h2>
+      <div class="grid">
+        <label>Sabbath date<input type="date" id="aDate"></label>
+        <label>Church / branch / company<select id="aVenue"></select></label>
+        <label>Preacher<select id="aPreacher"></select></label>
+        <label>Topic (optional)<input id="aTopic" placeholder="e.g. Faith in action"></label>
+      </div>
+      <div class="muted" style="margin-bottom:6px">Singers for this Sabbath</div>
+      <div id="aSingers" class="row" style="margin-bottom:12px"></div>
+      <button class="p" id="aSave">Save assignment</button>
+    </div>
+    <div class="card">
+      <h2>Sabbath timetable</h2>
+      <table>
+        <thead><tr><th>Date</th><th>Venue</th><th>Preacher</th><th>Singers</th><th>Topic</th><th></th></tr></thead>
+        <tbody id="schedBody"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section data-pane="rotation" class="hide">
+    <div class="card">
+      <h2>Generate a rotation</h2>
+      <p class="muted" style="margin-top:0">Each venue gets one preacher per Sabbath. Preachers and singers move through the list in turn. Existing assignments are never overwritten.</p>
+      <div class="grid">
+        <label>Start from<input type="date" id="rStart"></label>
+        <label>Number of Sabbaths<input type="number" id="rCount" min="1" max="52" value="8"></label>
+        <label>Singers per venue<input type="number" id="rPer" min="1" max="10" value="3"></label>
+        <label class="chk"><input type="checkbox" id="rAnnounce" checked> Announce to everyone</label>
+      </div>
+      <button class="p" id="rGo">Generate rotation</button>
+      <div id="rMsg" class="muted" style="margin-top:10px"></div>
+    </div>
+    <div class="card">
+      <h2>Fairness check</h2>
+      <div class="grid" style="grid-template-columns:1fr 1fr">
+        <div><div class="muted" style="margin-bottom:6px">Preaching turns (fewest first)</div><table><tbody id="fPreach"></tbody></table></div>
+        <div><div class="muted" style="margin-bottom:6px">Singing turns (fewest first)</div><table><tbody id="fSing"></tbody></table></div>
+      </div>
+    </div>
+  </section>
+
+  <section data-pane="members" class="hide">
+    <div class="card">
+      <h2>Add a preacher or singer</h2>
+      <div class="grid">
+        <label>Full name<input id="mName"></label>
+        <label>Role<select id="mRole"><option value="preacher">Preacher</option><option value="singer">Singer</option><option value="both">Preacher and singer</option></select></label>
+        <label>Phone (with country code, e.g. 260971234567)<input id="mContact"></label>
+        <label>Home church / branch / company<select id="mVenue"></select></label>
+      </div>
+      <button class="p" id="mSave">Add member</button>
+    </div>
+    <div class="card">
+      <table>
+        <thead><tr><th>Name</th><th>Role</th><th>Contact</th><th>Home</th><th></th></tr></thead>
+        <tbody id="memBody"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section data-pane="venues" class="hide">
+    <div class="card">
+      <h2>Add a church, branch or company</h2>
+      <div class="grid">
+        <label>Name<input id="vName"></label>
+        <label>Type<select id="vKind"><option>Church</option><option>Branch</option><option>Company</option></select></label>
+      </div>
+      <button class="p" id="vSave">Add</button>
+    </div>
+    <div class="card">
+      <table>
+        <thead><tr><th>Name</th><th>Type</th><th></th></tr></thead>
+        <tbody id="venBody"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section data-pane="messages" class="hide">
+    <div class="card">
+      <h2>Send a message</h2>
+      <label>Message<textarea id="msgText" placeholder="Write an announcement for members"></textarea></label>
+      <div class="row" style="margin-top:10px">
+        <label style="flex:1;min-width:180px">To<select id="msgAud"><option>Everyone</option><option>Preachers</option><option>Singers</option><option>Selected people</option></select></label>
+        <button class="p" id="mPost">Send</button>
+      </div>
+      <div class="muted" style="margin-top:12px">Receivers (used when To is Selected people)</div>
+      <div id="msgRecips" class="row" style="margin-top:6px"></div>
+      <div class="row" style="margin-bottom:10px"><button class="s" id="notifyBtn">Turn on notifications</button><span id="notifyState" class="muted"></span></div>
+      <p class="muted">Members with this page open see new messages straight away. For anyone who is not on the page, tap their WhatsApp button under the message.</p>
+    </div>
+    <div id="msgList"></div>
+  </section>
+</main>
+
+<script type="module">
+// ===== 1. PASTE YOUR FIREBASE SETTINGS HERE (see setup steps) =====
+const FIREBASE_CONFIG = {
+  apiKey: "PASTE_HERE",
+  authDomain: "PASTE_HERE",
+  projectId: "PASTE_HERE",
+  storageBucket: "PASTE_HERE",
+  messagingSenderId: "PASTE_HERE",
+  appId: "PASTE_HERE"
+};
+// ==================================================================
+
+import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import {getFirestore,collection,doc,setDoc,deleteDoc,onSnapshot} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+const LOCAL_KEY = 'church-hub-v1';
+const COLS = ['members','venues','assignments','messages'];
+const state = {members:[], venues:[], assignments:[], messages:[]};
+const configured = !String(FIREBASE_CONFIG.apiKey).startsWith('PASTE');
+let db = null, live = false;
+const sentHere = new Set();   // message ids this browser posted
+const seen = new Set();       // message ids already shown
+let msgsReady = false;
+
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2,7);
+const nameOf = (col,id) => (state[col].find(x => x.id === id) || {}).name || '(removed)';
+const pad = n => String(n).padStart(2,'0');
+const iso = d => d.getFullYear() + '-' + pad(d.getMonth()+1) + '-' + pad(d.getDate());
+const fmtDate = s => new Date(s + 'T00:00').toLocaleDateString(undefined,{weekday:'short',day:'numeric',month:'short',year:'numeric'});
+const fmtTime = s => s ? new Date(s).toLocaleString() : '';
+
+function note(t){ const n = $('#note'); n.textContent = t; setTimeout(() => { if (n.textContent === t) n.textContent = ''; }, 4000); }
+function setStatus(t, ok){ const el = $('#status'); el.textContent = t; el.style.color = ok ? 'var(--ok)' : 'var(--muted)'; }
+function showErr(e){ note('Could not save: ' + (e && e.message ? e.message : e)); }
+
+// ----- storage -----
+function loadLocal(){ try { const j = JSON.parse(localStorage.getItem(LOCAL_KEY) || 'null'); if (j) COLS.forEach(c => state[c] = j[c] || []); } catch(e){} }
+function saveLocal(){ try { localStorage.setItem(LOCAL_KEY, JSON.stringify(state)); } catch(e){} }
+
+function localMode(){
+  loadLocal(); live = false;
+  $('#setup').classList.toggle('hide', configured);
+  setStatus('Saved in this browser only (shared database not connected).', false);
+  render();
+}
+
+function startSync(){
+  if (!configured){ localMode(); return; }
+  try {
+    db = getFirestore(initializeApp(FIREBASE_CONFIG));
+    live = true;
+    setStatus('Live: shared with everyone who has this page', true);
+    COLS.forEach(c => onSnapshot(collection(db, c),
+      snap => { state[c] = snap.docs.map(d => ({id: d.id, ...d.data()})); render(); if (c === 'messages') checkNew(); },
+      err => setStatus('Sync problem: ' + err.message, false)));
+  } catch(e){ localMode(); }
+}
+
+async function put(col, obj){
+  const id = obj.id || uid();
+  const data = {...obj}; delete data.id;
+  if (col === 'messages') sentHere.add(id);
+  if (live) await setDoc(doc(db, col, id), data);
+  else {
+    const row = {id, ...data};
+    const i = state[col].findIndex(x => x.id === id);
+    if (i >= 0) state[col][i] = row; else state[col].push(row);
+    saveLocal(); render();
+  }
+  return id;
+}
+async function del(col, id){
+  if (live) await deleteDoc(doc(db, col, id));
+  else { state[col] = state[col].filter(x => x.id !== id); saveLocal(); render(); }
+}
+
+// ----- rendering -----
+function fill(sel, opts, blank){
+  const html = (blank ? `<option value="">${esc(blank)}</option>` : '') +
+    opts.map(o => `<option value="${esc(o.id)}">${esc(o.name)}</option>`).join('');
+  if (sel.dataset.html !== html){ const v = sel.value; sel.innerHTML = html; sel.dataset.html = html; sel.value = v; }
+}
+function keepChecks(el, html, makeChecks){
+  if (el.dataset.html === html) return;
+  const checked = [...el.querySelectorAll('input:checked')].map(i => i.value);
+  el.innerHTML = html; el.dataset.html = html;
+  el.querySelectorAll('input').forEach(i => i.checked = checked.includes(i.value));
+}
+
+function renderSelects(){
+  fill($('#aVenue'), state.venues, 'Choose venue');
+  fill($('#aPreacher'), state.members.filter(m => m.role !== 'singer'), 'Choose preacher');
+  fill($('#mVenue'), state.venues, 'None');
+}
+function renderSingerChecks(){
+  const list = state.members.filter(m => m.role !== 'preacher');
+  const html = list.map(s => `<label class="chk"><input type="checkbox" value="${esc(s.id)}"> ${esc(s.name)}</label>`).join('')
+    || '<span class="muted">Add singers under Preachers &amp; singers first.</span>';
+  keepChecks($('#aSingers'), html);
+}
+function renderRecips(){
+  const html = state.members.length ? state.members.map(m => {
+    const num = String(m.contact || '').replace(/\D/g,'');
+    return `<label class="chk"><input type="checkbox" value="${esc(m.id)}"> ${esc(m.name)} ${num ? `<span class="muted">${esc(m.contact)}</span>` : '<span class="muted">(no number)</span>'}</label>`;
+  }).join('') : '<span class="muted">Add people under Preachers &amp; singers first.</span>';
+  keepChecks($('#msgRecips'), html);
+}
+function renderSchedule(){
+  const rows = [...state.assignments].sort((a,b) =>
+    (a.date + nameOf('venues',a.venueId)).localeCompare(b.date + nameOf('venues',b.venueId)));
+  $('#schedBody').innerHTML = rows.length ? rows.map(a => `
+    <tr>
+      <td>${esc(fmtDate(a.date))}</td>
+      <td>${esc(nameOf('venues',a.venueId))}</td>
+      <td>${esc(nameOf('members',a.preacherId))}</td>
+      <td>${(a.singerIds||[]).map(s => esc(nameOf('members',s))).join(', ') || '<span class="muted">—</span>'}</td>
+      <td>${esc(a.topic || '')}</td>
+      <td><button class="d" data-act="del" data-col="assignments" data-id="${esc(a.id)}">Delete</button></td>
+    </tr>`).join('') : '<tr><td colspan="6" class="muted">No assignments yet.</td></tr>';
+}
+function renderMembers(){
+  const roleLabel = {preacher:'Preacher', singer:'Singer', both:'Preacher and singer'};
+  $('#memBody').innerHTML = state.members.length ? [...state.members].sort((a,b) => a.name.localeCompare(b.name)).map(m => `
+    <tr>
+      <td>${esc(m.name)}</td>
+      <td><span class="tag">${esc(roleLabel[m.role] || m.role)}</span></td>
+      <td>${esc(m.contact || '')}</td>
+      <td>${esc(m.venueId ? nameOf('venues', m.venueId) : '')}</td>
+      <td><button class="d" data-act="del" data-col="members" data-id="${esc(m.id)}">Delete</button></td>
+    </tr>`).join('') : '<tr><td colspan="5" class="muted">No members yet.</td></tr>';
+}
+function renderVenues(){
+  $('#venBody').innerHTML = state.venues.length ? state.venues.map(v => `
+    <tr>
+      <td>${esc(v.name)}</td>
+      <td><span class="tag">${esc(v.kind || '')}</span></td>
+      <td><button class="d" data-act="del" data-col="venues" data-id="${esc(v.id)}">Delete</button></td>
+    </tr>`).join('') : '<tr><td colspan="3" class="muted">No churches, branches or companies yet.</td></tr>';
+}
+function renderFairness(){
+  const pc = {}, sc = {};
+  state.assignments.forEach(a => {
+    pc[a.preacherId] = (pc[a.preacherId] || 0) + 1;
+    (a.singerIds || []).forEach(s => sc[s] = (sc[s] || 0) + 1);
+  });
+  const table = (list, counts) => list.length
+    ? list.map(m => ({name: m.name, n: counts[m.id] || 0})).sort((a,b) => a.n - b.n || a.name.localeCompare(b.name))
+        .map(r => `<tr><td>${esc(r.name)}</td><td style="text-align:right">${r.n}</td></tr>`).join('')
+    : '<tr><td class="muted">No one yet.</td></tr>';
+  $('#fPreach').innerHTML = table(state.members.filter(m => m.role !== 'singer'), pc);
+  $('#fSing').innerHTML = table(state.members.filter(m => m.role !== 'preacher'), sc);
+}
+function recipBlock(m){
+  const ids = m.recipients || [];
+  if (!ids.length) return '';
+  return '<div class="muted" style="margin-bottom:8px">Sent to: ' + ids.map(id => {
+    const p = state.members.find(x => x.id === id) || {};
+    const num = String(p.contact || '').replace(/\D/g,'');
+    const name = esc(p.name || '(removed)');
+    return num
+      ? ` <a class="s" style="padding:2px 6px" href="https://wa.me/${num}?text=${encodeURIComponent(m.text)}" target="_blank" rel="noopener">WhatsApp ${name}</a>`
+      : ` ${name} (no number saved)`;
+  }).join('') + '</div>';
+}
+function renderMessages(){
+  const list = [...state.messages].sort((a,b) => (b.at || '').localeCompare(a.at || ''));
+  $('#msgList').innerHTML = list.length ? list.map(m => `
+    <div class="msg">
+      <div class="row"><span class="tag">${esc(m.audience || 'Everyone')}</span><span class="muted">${esc(fmtTime(m.at))}</span></div>
+      <p style="white-space:pre-wrap;margin:8px 0">${esc(m.text)}</p>
+      ${recipBlock(m)}
+      <div class="row">
+        <button class="s" data-act="copy" data-id="${esc(m.id)}">Copy</button>
+        <a class="s" href="https://wa.me/?text=${encodeURIComponent(m.text)}" target="_blank" rel="noopener">Share on WhatsApp</a>
+        <button class="d" data-act="del" data-col="messages" data-id="${esc(m.id)}">Delete</button>
+      </div>
+    </div>`).join('') : '<p class="muted">No messages yet.</p>';
+}
+function render(){
+  renderSelects(); renderSingerChecks(); renderRecips(); renderSchedule();
+  renderMembers(); renderVenues(); renderFairness(); renderMessages();
+}
+
+// ----- notifications -----
+const notifySupported = () => 'Notification' in window;
+function updateNotifyUI(){
+  const btn = $('#notifyBtn'), st = $('#notifyState');
+  if (!notifySupported()){ btn.classList.add('hide'); st.textContent = 'Notifications are not supported in this browser.'; return; }
+  if (Notification.permission === 'granted'){ btn.classList.add('hide'); st.textContent = 'Notifications are on.'; }
+  else if (Notification.permission === 'denied'){ btn.classList.add('hide'); st.textContent = 'Notifications are blocked. Allow them for this site in browser settings.'; }
+  else { btn.classList.remove('hide'); st.textContent = ''; }
+}
+function checkNew(){
+  if (!msgsReady){ state.messages.forEach(m => seen.add(m.id)); msgsReady = true; return; }
+  state.messages.forEach(m => {
+    if (seen.has(m.id)) return;
+    seen.add(m.id);
+    if (sentHere.has(m.id) || !notifySupported() || Notification.permission !== 'granted') return;
+    try { new Notification('New message (' + (m.audience || 'Everyone') + ')', {body: String(m.text || '').slice(0, 200), tag: m.id}); } catch(e){}
+  });
+}
+
+// ----- actions -----
+function showTab(t){
+  document.querySelectorAll('[data-pane]').forEach(p => p.classList.toggle('hide', p.dataset.pane !== t));
+  document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === t));
+}
+async function copyText(t){
+  try { await navigator.clipboard.writeText(t); note('Copied'); }
+  catch(e){ $('#msgText').value = t; $('#msgText').select(); showTab('messages'); note('Copy is blocked here. The text is in the message box; press Ctrl+C.'); }
+}
+async function generate(){
+  const start = $('#rStart').value;
+  const n = Math.min(52, Math.max(1, +$('#rCount').value || 8));
+  const per = Math.max(1, +$('#rPer').value || 3);
+  const venues = state.venues;
+  const preachers = state.members.filter(m => m.role !== 'singer');
+  const singers = state.members.filter(m => m.role !== 'preacher');
+  if (!start || !venues.length || !preachers.length || !singers.length){
+    $('#rMsg').textContent = 'Add at least one venue, one preacher and one singer first, then pick a start date.';
+    return;
+  }
+  let d = new Date(start + 'T00:00');
+  while (d.getDay() !== 6) d.setDate(d.getDate() + 1);
+  const s = Math.min(per, singers.length);
+  const jobs = [], byDate = {};
+  for (let i = 0; i < n; i++){
+    const date = iso(d);
+    venues.forEach((v, j) => {
+      if (state.assignments.some(a => a.date === date && a.venueId === v.id)) return;
+      const slot = i * venues.length + j;
+      const preacher = preachers[slot % preachers.length];
+      const singerIds = [];
+      for (let q = 0; q < s; q++) singerIds.push(singers[(slot * s + q) % singers.length].id);
+      jobs.push({id: uid(), date, venueId: v.id, preacherId: preacher.id, singerIds, topic: ''});
+      (byDate[date] = byDate[date] || []).push(v.name + ': preacher ' + preacher.name + '; singers ' + singerIds.map(x => nameOf('members', x)).join(', '));
+    });
+    d.setDate(d.getDate() + 7);
+  }
+  if (!jobs.length){ $('#rMsg').textContent = 'Those Sabbaths are already fully assigned.'; return; }
+  for (const job of jobs) await put('assignments', job);
+  if ($('#rAnnounce').checked){
+    for (const date of Object.keys(byDate).sort()){
+      await put('messages', {text: 'Sabbath ' + fmtDate(date) + '\n' + byDate[date].join('\n'), audience: 'Everyone', recipients: null, at: new Date().toISOString()});
+    }
+  }
+  $('#rMsg').textContent = 'Created ' + jobs.length + ' assignments' + ($('#rAnnounce').checked ? ' and announced them.' : '.');
+  note(live ? 'Rotation saved and shared' : 'Rotation saved in this browser only');
+}
+
+document.addEventListener('click', e => {
+  const tab = e.target.closest('nav button[data-tab]');
+  if (tab) return showTab(tab.dataset.tab);
+  const t = e.target.closest('[data-act]'); if (!t) return;
+  const act = t.dataset.act, id = t.dataset.id;
+  if (act === 'copy'){ const m = state.messages.find(x => x.id === id); if (m) copyText(m.text); return; }
+  if (act === 'del'){
+    if (!t.dataset.armed){
+      t.dataset.armed = '1'; t.textContent = 'Tap again to delete';
+      setTimeout(() => { t.dataset.armed = ''; t.textContent = 'Delete'; }, 3000);
+      return;
+    }
+    del(t.dataset.col, id).catch(showErr);
+  }
+});
+
+$('#aSave').onclick = () => {
+  const date = $('#aDate').value, venueId = $('#aVenue').value, preacherId = $('#aPreacher').value;
+  if (!date) return note('Pick a date.');
+  if (new Date(date + 'T00:00').getDay() !== 6) return note('Sabbath services fall on Saturdays. Pick a Saturday.');
+  if (!venueId || !preacherId) return note('Choose a venue and a preacher.');
+  const singerIds = [...document.querySelectorAll('#aSingers input:checked')].map(i => i.value);
+  put('assignments', {date, venueId, preacherId, singerIds, topic: $('#aTopic').value.trim()})
+    .then(() => { $('#aTopic').value = ''; note('Assignment saved'); }).catch(showErr);
+};
+$('#rGo').onclick = () => generate().catch(showErr);
+$('#mSave').onclick = () => {
+  const name = $('#mName').value.trim();
+  if (!name) return note('Enter a name.');
+  put('members', {name, role: $('#mRole').value, contact: $('#mContact').value.trim(), venueId: $('#mVenue').value})
+    .then(() => { $('#mName').value = ''; $('#mContact').value = ''; note('Member added'); }).catch(showErr);
+};
+$('#vSave').onclick = () => {
+  const name = $('#vName').value.trim();
+  if (!name) return note('Enter a name.');
+  put('venues', {name, kind: $('#vKind').value}).then(() => { $('#vName').value = ''; note('Added'); }).catch(showErr);
+};
+$('#mPost').onclick = () => {
+  const text = $('#msgText').value.trim();
+  if (!text) return note('Write a message first.');
+  const aud = $('#msgAud').value;
+  const recipients = aud === 'Selected people' ? [...document.querySelectorAll('#msgRecips input:checked')].map(i => i.value) : null;
+  if (aud === 'Selected people' && !recipients.length) return note('Tick at least one receiver.');
+  put('messages', {text, audience: aud, recipients, at: new Date().toISOString()})
+    .then(() => { $('#msgText').value = ''; document.querySelectorAll('#msgRecips input').forEach(i => i.checked = false); note(live ? 'Sent to everyone on the page' : 'Saved in this browser only'); })
+    .catch(showErr);
+};
+
+$('#notifyBtn').onclick = async () => {
+  if (!notifySupported()) return;
+  const p = await Notification.requestPermission();
+  updateNotifyUI();
+  note(p === 'granted' ? 'Notifications turned on' : 'Notifications not allowed');
+};
+showTab('schedule');
+render();
+updateNotifyUI();
+startSync();
+</script>
+</body>
+</html>
